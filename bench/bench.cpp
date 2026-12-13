@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "sliding_window/sliding_window.hpp"
+#include "token_bucket/token_bucket.hpp"
 
 // ---- heap accounting -------------------------------------------------------
 // Counts bytes actually reserved by malloc (usable size), so allocator slack
@@ -68,6 +69,10 @@ static const Algo kAlgos[] = {
     {"sliding_window",
      [](std::size_t s, std::size_t l) {
          return std::make_unique<ratelimit::SlidingWindow>(s, l, 1000ms);
+     }},
+    {"token_bucket",
+     [](std::size_t s, std::size_t l) {
+         return std::make_unique<ratelimit::TokenBucket>(s, l, 1000ms);
      }},
 };
 
