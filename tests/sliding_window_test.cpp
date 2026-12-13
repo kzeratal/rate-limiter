@@ -3,6 +3,7 @@
 #include <deque>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -16,7 +17,7 @@ using ratelimit::SlidingWindow;
 
 TEST(SlidingWindow, WindowRollsInsteadOfResetting) {
     ManualClock clock;
-    SlidingWindow limiter(2, 1000ms, clock);
+    SlidingWindow limiter(1, 2, 1000ms, clock);
 
     EXPECT_TRUE(limiter.allow("a"));   // t=0
     clock.advance(500ms);
@@ -32,7 +33,7 @@ TEST(SlidingWindow, WindowRollsInsteadOfResetting) {
 
 TEST(SlidingWindow, BoundaryIsExclusiveOfTheOldEdge) {
     ManualClock clock;
-    SlidingWindow limiter(1, 1000ms, clock);
+    SlidingWindow limiter(1, 1, 1000ms, clock);
     EXPECT_TRUE(limiter.allow("a"));
     clock.advance(999ms);
     EXPECT_FALSE(limiter.allow("a"));
@@ -42,7 +43,7 @@ TEST(SlidingWindow, BoundaryIsExclusiveOfTheOldEdge) {
 
 TEST(SlidingWindow, RejectedRequestsAreNotLogged) {
     ManualClock clock;
-    SlidingWindow limiter(1, 1000ms, clock);
+    SlidingWindow limiter(1, 1, 1000ms, clock);
     EXPECT_TRUE(limiter.allow("a"));  // t=0
     clock.advance(900ms);
     EXPECT_FALSE(limiter.allow("a"));  // t=900, must not extend the window
@@ -59,7 +60,7 @@ TEST(SlidingWindow, NeverExceedsLimitInAnyWindow) {
     std::uniform_int_distribution<int> gap(0, 120);
 
     ManualClock clock;
-    SlidingWindow limiter(kLimit, std::chrono::milliseconds{kWindow}, clock);
+    SlidingWindow limiter(1, kLimit, std::chrono::milliseconds{kWindow}, clock);
     std::deque<std::int64_t> admitted;  // reference model
     std::int64_t now = 0;
 
@@ -76,14 +77,15 @@ TEST(SlidingWindow, NeverExceedsLimitInAnyWindow) {
 }
 
 TEST(SlidingWindow, RejectsInvalidConfiguration) {
-    EXPECT_THROW(SlidingWindow(0, 1000ms), std::invalid_argument);
-    EXPECT_THROW(SlidingWindow(1, 0ms), std::invalid_argument);
-    EXPECT_THROW(SlidingWindow(1, -5ms), std::invalid_argument);
+    EXPECT_THROW(SlidingWindow(0, 1, 1000ms), std::invalid_argument);
+    EXPECT_THROW(SlidingWindow(1, 0, 1000ms), std::invalid_argument);
+    EXPECT_THROW(SlidingWindow(1, 1, 0ms), std::invalid_argument);
+    EXPECT_THROW(SlidingWindow(1, 1, -5ms), std::invalid_argument);
 }
 
 TEST(SlidingWindow, ClientsAreIndependent) {
     ManualClock clock;
-    SlidingWindow limiter(1, 1000ms, clock);
+    SlidingWindow limiter(1, 1, 1000ms, clock);
     EXPECT_TRUE(limiter.allow("a"));
     EXPECT_FALSE(limiter.allow("a"));
     EXPECT_TRUE(limiter.allow("b"));
@@ -93,7 +95,7 @@ TEST(SlidingWindow, ClientsAreIndependent) {
 TEST(SlidingWindow, ConcurrentCallsOnOneClientAdmitExactlyLimit) {
     constexpr std::size_t kLimit = 1000;
     ManualClock clock;
-    SlidingWindow limiter(kLimit, 60'000ms, clock);
+    SlidingWindow limiter(8, kLimit, 60'000ms, clock);
     std::atomic<std::size_t> admitted{0};
     std::vector<std::thread> threads;
     for (int t = 0; t < 8; ++t) {
@@ -104,4 +106,29 @@ TEST(SlidingWindow, ConcurrentCallsOnOneClientAdmitExactlyLimit) {
     }
     for (auto& th : threads) th.join();
     EXPECT_EQ(admitted.load(), kLimit);
+}
+
+TEST(SlidingWindow, ConcurrentCallsAcrossClientsAndTime) {
+    // Mostly a target for ThreadSanitizer: many clients, many shards, a clock
+    // that moves while other threads are inside allow().
+    ManualClock clock;
+    SlidingWindow limiter(16, 10, 100ms, clock);
+    std::atomic<bool> stop{false};
+    std::thread ticker([&] {
+        while (!stop.load()) {
+            clock.advance(1ms);
+            std::this_thread::yield();
+        }
+    });
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 20'000; ++i)
+                limiter.allow("c" + std::to_string((i * 7 + t) % 257));
+        });
+    }
+    for (auto& th : threads) th.join();
+    stop = true;
+    ticker.join();
+    EXPECT_EQ(limiter.tracked_clients(), 257u);
 }
