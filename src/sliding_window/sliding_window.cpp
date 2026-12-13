@@ -1,5 +1,6 @@
 #include "sliding_window/sliding_window.hpp"
 
+#include <iterator>
 #include <stdexcept>
 
 namespace ratelimit {
@@ -14,19 +15,45 @@ SlidingWindowShard::SlidingWindowShard(std::uint64_t limit, Millis window,
         throw std::invalid_argument("Window must be positive.");
 }
 
+void SlidingWindowShard::cleanup_expired_clients(std::int64_t now_ms) {
+    while (!cleanup_order_.empty()) {
+        auto it = records_.find(*cleanup_order_.front());
+        const ClientState& state = it->second;
+        if (state.reqs.back() > now_ms - window_ms_) break;
+        records_.erase(it);
+        cleanup_order_.pop_front();
+    }
+}
+
 bool SlidingWindowShard::allow(const std::string& client_id) {
     std::lock_guard lock(mutex_);
 
     const std::int64_t now_ms = clock_.now().count();
+    cleanup_expired_clients(now_ms);
 
-    auto& reqs = records_[client_id];
-    while (!reqs.empty() && reqs.front() <= now_ms - window_ms_)
-        reqs.pop();
+    auto [it, inserted] = records_.try_emplace(client_id);
+    ClientState& state = it->second;
+    if (inserted) {
+        // If this allocation throws, undo the map insert: a client without a
+        // cleanup_order_ entry would never be evicted, and an empty log would
+        // break cleanup_expired_clients().
+        try {
+            cleanup_order_.push_back(&it->first);
+        } catch (...) {
+            records_.erase(it);
+            throw;
+        }
+        state.order = std::prev(cleanup_order_.end());
+    }
 
-    if (reqs.size() >= limit_)
+    while (!state.reqs.empty() && state.reqs.front() <= now_ms - window_ms_)
+        state.reqs.pop();
+
+    if (state.reqs.size() >= limit_)
         return false;
 
-    reqs.push(now_ms);
+    state.reqs.emplace(now_ms);
+    cleanup_order_.splice(cleanup_order_.end(), cleanup_order_, state.order);
     return true;
 }
 

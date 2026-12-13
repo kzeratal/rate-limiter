@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <list>
 #include <mutex>
 #include <queue>
 #include <string>
@@ -22,18 +23,28 @@ public:
     std::size_t tracked_clients() const;
 
 private:
+    struct ClientState {
+        std::queue<std::int64_t> reqs;                  // timestamps of admitted requests
+        std::list<const std::string*>::iterator order;  // position in cleanup_order_
+    };
+
+    void cleanup_expired_clients(std::int64_t now_ms);
+
     std::uint64_t limit_;
     std::int64_t window_ms_;
     const Clock& clock_;
-    // Timestamps of each client's admitted requests, oldest first.
-    std::unordered_map<std::string, std::queue<std::int64_t>> records_;
+    // Clients ordered by their most recent admitted request, oldest first.
+    // Points at the key stored in records_: unordered_map nodes never move,
+    // so the pointer stays valid until the entry is erased.
+    std::list<const std::string*> cleanup_order_;
+    std::unordered_map<std::string, ClientState> records_;
     mutable std::mutex mutex_;
 };
 
 }  // namespace detail
 
 // Admits at most `limit` requests per client in any rolling `window`.
-// Exact, but stores one timestamp per admitted request. Thread-safe.
+// Exact, but stores one timestamp per admitted request.
 class SlidingWindow final : public RateLimiter {
 public:
     SlidingWindow(std::size_t shard_count, std::uint64_t limit, Millis window,

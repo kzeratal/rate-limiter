@@ -130,5 +130,41 @@ TEST(SlidingWindow, ConcurrentCallsAcrossClientsAndTime) {
     for (auto& th : threads) th.join();
     stop = true;
     ticker.join();
-    EXPECT_EQ(limiter.tracked_clients(), 257u);
+    EXPECT_LE(limiter.tracked_clients(), 257u);
+}
+
+TEST(SlidingWindow, EvictsIdleClients) {
+    ManualClock clock;
+    SlidingWindow limiter(1, 5, 1000ms, clock);
+    for (int i = 0; i < 100; ++i) limiter.allow("client-" + std::to_string(i));
+    EXPECT_EQ(limiter.tracked_clients(), 100u);
+
+    clock.advance(1000ms);
+    limiter.allow("fresh");  // eviction runs lazily on the next call to the shard
+    EXPECT_EQ(limiter.tracked_clients(), 1u);
+}
+
+TEST(SlidingWindow, ActiveClientIsNotEvicted) {
+    ManualClock clock;
+    SlidingWindow limiter(1, 5, 1000ms, clock);
+    limiter.allow("idle");
+    for (int i = 0; i < 5; ++i) {
+        clock.advance(300ms);
+        limiter.allow("busy");
+    }
+    EXPECT_EQ(limiter.tracked_clients(), 1u);  // "idle" is gone, "busy" stays
+}
+
+TEST(SlidingWindow, ClientEvictedOnlyAfterNewestRequestExpires) {
+    ManualClock clock;
+    SlidingWindow limiter(1, 2, 1000ms, clock);
+    limiter.allow("a");  // t=0
+    clock.advance(600ms);
+    limiter.allow("a");  // t=600
+    clock.advance(600ms);
+    limiter.allow("b");  // t=1200: "a" still has t=600 in its window
+    EXPECT_EQ(limiter.tracked_clients(), 2u);
+    clock.advance(400ms);
+    limiter.allow("b");  // t=1600: t=600 has expired
+    EXPECT_EQ(limiter.tracked_clients(), 1u);
 }
