@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -113,4 +114,29 @@ TEST(TokenBucket, ConcurrentCallsOnOneClientAdmitExactlyLimit) {
     }
     for (auto& th : threads) th.join();
     EXPECT_EQ(admitted.load(), kLimit);
+}
+
+TEST(TokenBucket, EvictionIsInvisibleToTheClient) {
+    // A client idle for a full window would have a full bucket anyway, so
+    // dropping its state must not change any decision.
+    ManualClock clock;
+    TokenBucket limiter(1, 2, 1000ms, clock);
+    EXPECT_TRUE(limiter.allow("a"));
+    EXPECT_TRUE(limiter.allow("a"));
+    clock.advance(1000ms);
+    EXPECT_TRUE(limiter.allow("b"));  // triggers eviction of "a"
+    EXPECT_EQ(limiter.tracked_clients(), 1u);
+    EXPECT_TRUE(limiter.allow("a"));
+    EXPECT_TRUE(limiter.allow("a"));
+    EXPECT_FALSE(limiter.allow("a"));
+}
+
+TEST(TokenBucket, EvictsIdleClients) {
+    ManualClock clock;
+    TokenBucket limiter(1, 5, 1000ms, clock);
+    for (int i = 0; i < 100; ++i) limiter.allow("client-" + std::to_string(i));
+    EXPECT_EQ(limiter.tracked_clients(), 100u);
+    clock.advance(1000ms);
+    limiter.allow("fresh");
+    EXPECT_EQ(limiter.tracked_clients(), 1u);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <list>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -24,13 +25,19 @@ private:
     struct ClientState {
         double tokens;
         Millis last_refill;
+        std::list<const std::string*>::iterator order;  // position in cleanup_order_
     };
+
+    void cleanup_expired_clients(Millis now);
 
     double ms_per_token_;
     double limit_;
     Millis window_;
     const Clock& clock_;
     std::unordered_map<std::string, ClientState> client_states_;
+    // Clients ordered by last refill time, oldest first. Points at the key
+    // stored in client_states_ (map nodes never move).
+    std::list<const std::string*> cleanup_order_;
     mutable std::mutex mutex_;
 };
 
