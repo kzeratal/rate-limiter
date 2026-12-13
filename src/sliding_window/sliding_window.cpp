@@ -47,12 +47,12 @@ bool SlidingWindowShard::allow(const std::string& client_id) {
     }
 
     while (!state.reqs.empty() && state.reqs.front() <= now_ms - window_ms_)
-        state.reqs.pop();
+        state.reqs.pop_front();
 
     if (state.reqs.size() >= limit_)
         return false;
 
-    state.reqs.emplace(now_ms);
+    state.reqs.push_back(now_ms, limit_);
     cleanup_order_.splice(cleanup_order_.end(), cleanup_order_, state.order);
     return true;
 }

@@ -3,13 +3,13 @@
 #include <cstdint>
 #include <list>
 #include <mutex>
-#include <queue>
 #include <string>
 #include <unordered_map>
 
 #include "common/clock.hpp"
 #include "common/rate_limiter.hpp"
 #include "common/sharded.hpp"
+#include "sliding_window/timestamp_ring.hpp"
 
 namespace ratelimit {
 
@@ -24,7 +24,7 @@ public:
 
 private:
     struct ClientState {
-        std::queue<std::int64_t> reqs;                  // timestamps of admitted requests
+        TimestampRing reqs;                             // timestamps of admitted requests
         std::list<const std::string*>::iterator order;  // position in cleanup_order_
     };
 
