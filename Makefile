@@ -1,0 +1,35 @@
+# make            build the library and tests
+# make test       build and run the tests
+#
+# Needs GoogleTest installed (Debian/Ubuntu: apt install libgtest-dev).
+
+CXXFLAGS ?= -O2 -g
+CXXFLAGS += -std=c++17 -Wall -Wextra -Wpedantic -Werror -Isrc -MMD -MP
+LDLIBS   += -pthread
+
+BUILD ?= build
+
+LIB_OBJS  := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(wildcard src/*/*.cpp))
+TEST_OBJS := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(wildcard tests/*.cpp))
+
+.PHONY: all test clean
+
+all: $(BUILD)/ratelimit_tests
+
+test: $(BUILD)/ratelimit_tests
+	./$<
+
+$(BUILD)/libratelimit.a: $(LIB_OBJS)
+	$(AR) rcs $@ $^
+
+$(BUILD)/ratelimit_tests: $(TEST_OBJS) $(BUILD)/libratelimit.a
+	$(CXX) $(LDFLAGS) $^ -lgtest -lgtest_main $(LDLIBS) -o $@
+
+$(BUILD)/obj/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf build build-*
+
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
