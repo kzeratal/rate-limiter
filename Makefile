@@ -1,5 +1,6 @@
 # make            build the library and tests
 # make test       build and run the tests
+# make bench      build the benchmark (./build/bench throughput | memory)
 #
 # Sanitizers:  make test SANITIZE=address,undefined
 #              make test SANITIZE=thread
@@ -21,13 +22,19 @@ BUILD ?= build
 
 LIB_OBJS  := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(wildcard src/*/*.cpp))
 TEST_OBJS := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(wildcard tests/*.cpp))
+BENCH_OBJS := $(BUILD)/obj/bench/bench.o
 
-.PHONY: all test clean
+.PHONY: all test bench clean
 
 all: $(BUILD)/ratelimit_tests
 
 test: $(BUILD)/ratelimit_tests
 	./$<
+
+bench: $(BUILD)/bench
+
+$(BUILD)/bench: $(BENCH_OBJS) $(BUILD)/libratelimit.a
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(BUILD)/libratelimit.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
@@ -42,4 +49,4 @@ $(BUILD)/obj/%.o: %.cpp
 clean:
 	rm -rf build build-*
 
--include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+-include $(LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJS:.o=.d)
