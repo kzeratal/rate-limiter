@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gcc,        cxx: g++,     sanitize: "" }
+          - { name: clang,      cxx: clang++, sanitize: "" }
+          - { name: asan-ubsan, cxx: g++,     sanitize: "address,undefined" }
+          - { name: tsan,       cxx: g++,     sanitize: "thread" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GoogleTest
+        run: sudo apt-get update && sudo apt-get install -y libgtest-dev
+      # ThreadSanitizer on recent kernels fails to map its shadow memory with
+      # the default ASLR entropy.
+      - name: Lower ASLR entropy for TSan
+        if: matrix.sanitize == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Build and test
+        run: make -j"$(nproc)" test CXX=${{ matrix.cxx }} SANITIZE=${{ matrix.sanitize }}

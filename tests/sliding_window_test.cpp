@@ -1,7 +1,9 @@
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <random>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -86,4 +88,20 @@ TEST(SlidingWindow, ClientsAreIndependent) {
     EXPECT_FALSE(limiter.allow("a"));
     EXPECT_TRUE(limiter.allow("b"));
     EXPECT_FALSE(limiter.allow("b"));
+}
+
+TEST(SlidingWindow, ConcurrentCallsOnOneClientAdmitExactlyLimit) {
+    constexpr std::size_t kLimit = 1000;
+    ManualClock clock;
+    SlidingWindow limiter(kLimit, 60'000ms, clock);
+    std::atomic<std::size_t> admitted{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 500; ++i)
+                if (limiter.allow("shared")) admitted.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+    for (auto& th : threads) th.join();
+    EXPECT_EQ(admitted.load(), kLimit);
 }

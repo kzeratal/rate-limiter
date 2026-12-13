@@ -13,6 +13,8 @@ SlidingWindow::SlidingWindow(std::uint64_t limit, Millis window, const Clock& cl
 }
 
 bool SlidingWindow::allow(const std::string& client_id) {
+    std::lock_guard lock(mutex_);
+
     const std::int64_t now_ms = clock_.now().count();
 
     auto& reqs = records_[client_id];
@@ -26,6 +28,9 @@ bool SlidingWindow::allow(const std::string& client_id) {
     return true;
 }
 
-std::size_t SlidingWindow::tracked_clients() const { return records_.size(); }
+std::size_t SlidingWindow::tracked_clients() const {
+    std::lock_guard lock(mutex_);
+    return records_.size();
+}
 
 }  // namespace ratelimit

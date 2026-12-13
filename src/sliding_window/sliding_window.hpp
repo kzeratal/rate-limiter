@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <queue>
 #include <string>
 #include <unordered_map>
@@ -11,7 +12,7 @@
 namespace ratelimit {
 
 // Admits at most `limit` requests per client in any rolling `window`.
-// Exact, but stores one timestamp per admitted request.
+// Exact, but stores one timestamp per admitted request. Thread-safe.
 class SlidingWindow final : public RateLimiter {
 public:
     SlidingWindow(std::uint64_t limit, Millis window,
@@ -26,6 +27,7 @@ private:
     const Clock& clock_;
     // Timestamps of each client's admitted requests, oldest first.
     std::unordered_map<std::string, std::queue<std::int64_t>> records_;
+    mutable std::mutex mutex_;
 };
 
 }  // namespace ratelimit
